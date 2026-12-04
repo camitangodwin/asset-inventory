@@ -1,36 +1,92 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Asset Inventory
 
-## Getting Started
+IT asset inventory for a small team: assets, who holds them, history, and a dashboard with filters.
+It replaces the Excel tracker (same columns, and you can import your current sheet).
 
-First, run the development server:
+**Stack:** Next.js 16 (App Router) · Supabase (Postgres + Auth) · Vercel
+
+## Features
+
+- **Dashboard**: totals per status, count by model stacked by status (like the Excel "Laptop Count" pivot), status donut, assigned-by-department chart, and a model × status table. Filter by device, model, status and department. Every number links to the matching assets.
+- **Assets**: search (tag, serial, computer name, model, person), filters, pagination, add/edit, assign / loan / return, and a full history of every unit.
+- **People**: employees and their departments, what each person holds now, and what they held before.
+- **Import / Export**: upload .xlsx/.csv with the current sheet's headers (preview first, matched by Serial #). Export any filtered list to Excel.
+- **Team access**: invite-only login. **Admins** manage the team, departments and imports. **Staff** manage assets and people.
+
+Statuses: Assigned, IT Spare, Loaned, Vanilla, In Repair, Retired.
+
+## Setup (hosted Supabase + Vercel)
+
+### 1. Create the database tables
+
+In the Supabase dashboard, open **SQL Editor** and run, in this order:
+
+1. `supabase/migrations/20261204000000_init.sql`: tables and security rules (required).
+2. `supabase/seed.sql`: **dummy** demo data, about 435 assets and 340 people (optional, good for a demo). Skip it if you will import real data.
+
+### 2. Auth settings (Supabase dashboard → Authentication)
+
+- **Sign In / Providers → Allow new users to sign up: OFF.** Only invited people can get in.
+- **URL Configuration → Site URL:** your app URL (e.g. `https://your-app.vercel.app`). Add `http://localhost:3000/**` to Redirect URLs for local development.
+- **Emails → Templates**: replace the link in these two templates so it works with the app:
+  - **Invite user**: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite&next=/set-password`
+  - **Reset password**: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/set-password`
+
+  (Ready-made HTML is in `supabase/templates/`.)
+- **Emails → SMTP:** Supabase's built-in email only sends to your own Supabase org members and only a few emails per hour. To invite the IT team, set up custom SMTP (e.g. Resend, free tier).
+- **Rate limits:** the defaults are fine for an internal team. Login and reset attempts are limited by Supabase Auth.
+
+### 3. Environment variables
+
+Copy `.env.example` to `.env.local` and fill in from **Project Settings → API**:
+
+| Variable | Where |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon / publishable key |
+| `SUPABASE_SERVICE_ROLE_KEY` | service_role / secret key (**server only, never share or commit**) |
+| `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` locally, your Vercel URL in production |
+
+### 4. Create the first admin
+
+```bash
+npm install
+node --env-file=.env.local scripts/create-admin.mjs you@company.com "Your Name"
+```
+
+Open the invite email, set a password, and you're in. Invite everyone else from **Settings**.
+
+### 5. Run locally
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 6. Deploy to Vercel
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Push the repo to GitHub and import it in Vercel.
+2. Add the same 4 environment variables in Vercel (with `NEXT_PUBLIC_SITE_URL` set to the Vercel URL).
+3. Update **Site URL** in Supabase to the Vercel URL.
 
-## Learn More
+## How security works
 
-To learn more about Next.js, take a look at the following resources:
+- Every page, server action and the export route checks the signed-in user **on the server** (session cookie → Supabase user → `team_members` row → role).
+- Row Level Security is on for every table. Signed-in team members can **read**. Nobody can write from the browser. All changes go through server actions that use the service role key after the checks above.
+- Public signup is off. People get access only by invite, and removing someone deletes their login.
+- Uploads: .xlsx/.csv only, up to 5 MB, file signature checked. Exported cells are protected against formula injection.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Scripts
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Command | What it does |
+|---|---|
+| `npm run dev` | Local dev server |
+| `npm run build` | Production build |
+| `node scripts/generate-seed.mjs` | Regenerate `supabase/seed.sql` (dummy data) |
+| `node --env-file=.env.local scripts/create-admin.mjs email "Name"` | Invite an admin |
 
-## Deploy on Vercel
+## Roadmap ideas
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Phase 2: software licenses and accessories, warranty / end-of-life alerts by email
+- Phase 3: ticketing linked to assets and people, sign-in with Microsoft (Active Directory / Entra ID)

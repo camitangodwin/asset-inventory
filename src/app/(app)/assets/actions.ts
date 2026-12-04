@@ -1,0 +1,203 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { memberOrNull, type Member } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { HELD_STATUSES } from "@/lib/constants";
+import {
+  assetSchema,
+  assignSchema,
+  formToObject,
+  returnSchema,
+  toFieldErrors,
+  type AssetInput,
+  type FormState,
+} from "@/lib/validation";
+
+const NOT_ALLOWED: FormState = { message: "Your session expired or you don't have access. Sign in again." };
+const today = () => new Date().toISOString().slice(0, 10);
+
+function duplicateMessage(err: { code?: string; message: string }): Record<string, string> | null {
+  if (err.code !== "23505") return null;
+  if (err.message.includes("serial")) return { serial_number: "Another asset already has this serial number" };
+  if (err.message.includes("tag")) return { asset_tag: "Another asset already has this asset tag" };
+  return { form: "This asset already exists" };
+}
+
+/** Clears holder fields when the status doesn't need one; requires a holder when it does. */
+function normalizeHolder(input: AssetInput): { data?: AssetInput; errors?: Record<string, string> } {
+  if (HELD_STATUSES.includes(input.status)) {
+    if (!input.assigned_to) return { errors: { assigned_to: "Pick who has this asset" } };
+    return { data: { ...input, date_assigned: input.date_assigned ?? today() } };
+  }
+  return { data: { ...input, assigned_to: null, date_assigned: null } };
+}
+
+async function logEvent(
+  member: Member,
+  event: {
+    asset_id: string;
+    action: string;
+    person_id?: string | null;
+    from_status?: string | null;
+    to_status?: string | null;
+    note?: string | null;
+  }
+) {
+  await createAdminClient()
+    .from("asset_events")
+    .insert({ ...event, actor_id: member.userId, actor_email: member.email });
+}
+
+export async function createAsset(_prev: FormState, fd: FormData): Promise<FormState> {
+  const member = await memberOrNull();
+  if (!member) return NOT_ALLOWED;
+
+  const parsed = assetSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { errors: toFieldErrors(parsed.error) };
+  const { data, errors } = normalizeHolder(parsed.data);
+  if (errors) return { errors };
+
+  const db = createAdminClient();
+  const { data: row, error } = await db.from("assets").insert(data!).select("id").single();
+  if (error) {
+    const dup = duplicateMessage(error);
+    return dup ? { errors: dup } : { message: "Could not save the asset. Try again." };
+  }
+
+  await logEvent(member, { asset_id: row.id, action: "created", to_status: data!.status });
+  if (data!.assigned_to) {
+    await logEvent(member, {
+      asset_id: row.id,
+      action: data!.status === "loaned" ? "loaned" : "assigned",
+      person_id: data!.assigned_to,
+      to_status: data!.status,
+    });
+  }
+
+  revalidatePath("/", "layout");
+  redirect(`/assets/${row.id}`);
+}
+
+export async function updateAsset(_prev: FormState, fd: FormData): Promise<FormState> {
+  const member = await memberOrNull();
+  if (!member) return NOT_ALLOWED;
+
+  const id = z.uuid().safeParse(fd.get("id"));
+  if (!id.success) return { message: "Unknown asset." };
+  const parsed = assetSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { errors: toFieldErrors(parsed.error) };
+  const { data, errors } = normalizeHolder(parsed.data);
+  if (errors) return { errors };
+
+  const db = createAdminClient();
+  const { data: before } = await db.from("assets").select("status, assigned_to").eq("id", id.data).maybeSingle();
+  if (!before) return { message: "This asset no longer exists." };
+
+  const { error } = await db.from("assets").update(data!).eq("id", id.data);
+  if (error) {
+    const dup = duplicateMessage(error);
+    return dup ? { errors: dup } : { message: "Could not save the asset. Try again." };
+  }
+
+  const statusChanged = before.status !== data!.status;
+  const holderChanged = before.assigned_to !== data!.assigned_to;
+  if (holderChanged && data!.assigned_to) {
+    await logEvent(member, {
+      asset_id: id.data,
+      action: data!.status === "loaned" ? "loaned" : "assigned",
+      person_id: data!.assigned_to,
+      from_status: before.status,
+      to_status: data!.status,
+    });
+  } else if (holderChanged && !data!.assigned_to) {
+    await logEvent(member, {
+      asset_id: id.data,
+      action: "returned",
+      person_id: before.assigned_to,
+      from_status: before.status,
+      to_status: data!.status,
+    });
+  } else if (statusChanged) {
+    await logEvent(member, { asset_id: id.data, action: "status_changed", from_status: before.status, to_status: data!.status });
+  } else {
+    await logEvent(member, { asset_id: id.data, action: "updated", to_status: data!.status });
+  }
+
+  revalidatePath("/", "layout");
+  redirect(`/assets/${id.data}`);
+}
+
+export async function assignAsset(_prev: FormState, fd: FormData): Promise<FormState> {
+  const member = await memberOrNull();
+  if (!member) return NOT_ALLOWED;
+
+  const parsed = assignSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { errors: toFieldErrors(parsed.error) };
+  const { asset_id, person_id, kind, date, note } = parsed.data;
+
+  const db = createAdminClient();
+  const [{ data: asset }, { data: person }] = await Promise.all([
+    db.from("assets").select("status, assigned_to").eq("id", asset_id).maybeSingle(),
+    db.from("people").select("id, is_active").eq("id", person_id).maybeSingle(),
+  ]);
+  if (!asset) return { message: "This asset no longer exists." };
+  if (!person || !person.is_active) return { errors: { person_id: "Pick an active person" } };
+  if (asset.status === "retired") return { message: "Retired assets can't be assigned. Change the status first." };
+
+  const { error } = await db
+    .from("assets")
+    .update({ status: kind, assigned_to: person_id, date_assigned: date ?? today() })
+    .eq("id", asset_id);
+  if (error) return { message: "Could not assign the asset. Try again." };
+
+  if (asset.assigned_to && asset.assigned_to !== person_id) {
+    await logEvent(member, { asset_id, action: "returned", person_id: asset.assigned_to, from_status: asset.status, to_status: kind, note: "Reassigned" });
+  }
+  await logEvent(member, { asset_id, action: kind, person_id, from_status: asset.status, to_status: kind, note });
+
+  revalidatePath("/", "layout");
+  return { ok: true, message: kind === "loaned" ? "Asset loaned." : "Asset assigned." };
+}
+
+export async function returnAsset(_prev: FormState, fd: FormData): Promise<FormState> {
+  const member = await memberOrNull();
+  if (!member) return NOT_ALLOWED;
+
+  const parsed = returnSchema.safeParse(formToObject(fd));
+  if (!parsed.success) return { errors: toFieldErrors(parsed.error) };
+  const { asset_id, to_status, note } = parsed.data;
+
+  const db = createAdminClient();
+  const { data: asset } = await db.from("assets").select("status, assigned_to").eq("id", asset_id).maybeSingle();
+  if (!asset) return { message: "This asset no longer exists." };
+
+  const { error } = await db
+    .from("assets")
+    .update({ status: to_status, assigned_to: null, date_assigned: null })
+    .eq("id", asset_id);
+  if (error) return { message: "Could not update the asset. Try again." };
+
+  await logEvent(member, {
+    asset_id,
+    action: asset.assigned_to ? "returned" : "status_changed",
+    person_id: asset.assigned_to,
+    from_status: asset.status,
+    to_status,
+    note,
+  });
+
+  revalidatePath("/", "layout");
+  return { ok: true, message: "Asset updated." };
+}
+
+export async function deleteAsset(fd: FormData) {
+  const member = await memberOrNull("admin");
+  if (!member) throw new Error("Not allowed");
+  const id = z.uuid().parse(fd.get("id"));
+  await createAdminClient().from("assets").delete().eq("id", id);
+  revalidatePath("/", "layout");
+  redirect("/assets");
+}
