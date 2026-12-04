@@ -73,7 +73,7 @@ export default async function PeoplePage({ searchParams }: PageProps<"/people">)
 
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-[13px]">
+          <table className="w-full min-w-[640px] text-[13px] [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
             <thead className="bg-surface-2 text-left text-[11px] font-semibold tracking-wider text-muted uppercase">
               <tr>
                 <th className="px-4 py-2.5 font-medium">Name</th>

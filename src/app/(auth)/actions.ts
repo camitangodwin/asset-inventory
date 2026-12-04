@@ -5,7 +5,8 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { env } from "@/lib/env";
-import { passwordSchema, toFieldErrors, type FormState } from "@/lib/validation";
+import { changePasswordSchema, passwordSchema, toFieldErrors, type FormState } from "@/lib/validation";
+import { getMember } from "@/lib/auth";
 
 const loginSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")),
@@ -53,8 +54,34 @@ export async function setPassword(_prev: FormState, fd: FormData): Promise<FormS
 
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
   if (error) return { message: error.message };
+  await createAdminClient().auth.admin.updateUserById(data.user.id, { app_metadata: { must_change_password: false } });
 
   redirect("/");
+}
+
+/** Signed-in user changes their own password (also used for the forced first-login change). */
+export async function changePassword(_prev: FormState, fd: FormData): Promise<FormState> {
+  const member = await getMember();
+  if (!member) return { message: "Your session expired. Sign in again." };
+
+  const parsed = changePasswordSchema.safeParse({
+    current: fd.get("current"),
+    password: fd.get("password"),
+    confirm: fd.get("confirm"),
+  });
+  if (!parsed.success) return { errors: toFieldErrors(parsed.error) };
+
+  const supabase = await createClient();
+  // Re-check the current password so a left-open session can't be used to take over the account.
+  const { error: authErr } = await supabase.auth.signInWithPassword({ email: member.email, password: parsed.data.current });
+  if (authErr) return { errors: { current: "Current password is wrong" } };
+
+  const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
+  if (error) return { message: error.message };
+  await createAdminClient().auth.admin.updateUserById(member.userId, { app_metadata: { must_change_password: false } });
+
+  if (fd.get("from") === "forced") redirect("/");
+  return { ok: true, message: "Password changed." };
 }
 
 export async function signOut() {

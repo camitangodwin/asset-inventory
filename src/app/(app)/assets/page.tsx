@@ -58,7 +58,7 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
 
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-[13px]">
+          <table className="w-full min-w-[900px] text-[13px] [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
             <thead className="sticky top-0 bg-surface-2 text-left text-[11px] font-semibold tracking-wider text-muted uppercase">
               <tr>
                 <th className="px-4 py-2.5 font-medium">Asset tag</th>

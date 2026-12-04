@@ -113,3 +113,36 @@ export function formToObject(fd: FormData, booleans: string[] = []) {
   for (const b of booleans) obj[b] = fd.get(b) === "on" || fd.get(b) === "true";
   return obj;
 }
+
+/** Admin adds a team member: either with a temporary password (no email needed) or an invite email. */
+export const addMemberSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")),
+    confirm_email: z.string().trim().toLowerCase(),
+    full_name: z.string().trim().min(1, "Name is required").max(120),
+    role: z.enum(["admin", "staff"]),
+    mode: z.enum(["password", "invite"]),
+    password: z.string().max(72).optional().default(""),
+    confirm_password: z.string().max(72).optional().default(""),
+  })
+  .refine((v) => v.email === v.confirm_email, { path: ["confirm_email"], message: "Emails do not match" })
+  .refine((v) => !TYPO_DOMAINS.test(v.email), { path: ["email"], message: "Check the email domain for a typo" })
+  .refine((v) => v.mode === "invite" || v.password.length >= 10, { path: ["password"], message: "Use at least 10 characters" })
+  .refine((v) => v.mode === "invite" || v.password === v.confirm_password, { path: ["confirm_password"], message: "Passwords do not match" });
+
+export const resetPasswordSchema = z
+  .object({
+    user_id: z.uuid(),
+    password: z.string().min(10, "Use at least 10 characters").max(72),
+    confirm_password: z.string(),
+  })
+  .refine((v) => v.password === v.confirm_password, { path: ["confirm_password"], message: "Passwords do not match" });
+
+export const changePasswordSchema = z
+  .object({
+    current: z.string().min(1, "Enter your current password").max(200),
+    password: z.string().min(10, "Use at least 10 characters").max(72),
+    confirm: z.string(),
+  })
+  .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "Passwords do not match" })
+  .refine((v) => v.password !== v.current, { path: ["password"], message: "Pick a password different from the current one" });

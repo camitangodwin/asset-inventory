@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, formatDate, inputClass, inputBase, cn } from "@/components/ui";
-import { AddDepartmentForm, ConfirmButton, InviteForm } from "./forms";
+import { AddDepartmentForm, AddMemberForm, ConfirmButton, ResetPasswordForm } from "./forms";
 import { deleteDepartment, removeMember, renameDepartment, setMemberRole } from "./actions";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -22,9 +22,9 @@ export default async function SettingsPage() {
       <div className="grid gap-6 xl:grid-cols-[1fr_420px]">
         <div className="flex flex-col gap-6">
           <Card className="p-5">
-            <h2 className="text-[14px] font-semibold">Invite a team member</h2>
-            <p className="mb-4 text-sm text-muted">They get an email to set their password. Only invited people can sign in.</p>
-            <InviteForm />
+            <h2 className="text-[14px] font-semibold">Add a team member</h2>
+            <p className="mb-4 text-[13px] text-muted">Only people added here can sign in.</p>
+            <AddMemberForm />
           </Card>
 
           <Card className="overflow-hidden">
@@ -67,14 +67,17 @@ export default async function SettingsPage() {
                         <td className="px-3 py-2.5 whitespace-nowrap text-muted">{formatDate(m.created_at)}</td>
                         <td className="px-5 py-2.5 text-right">
                           {!isMe ? (
-                            <form action={removeMember}>
+                            <div className="flex flex-col items-end gap-1">
+                              <ResetPasswordForm userId={m.user_id} email={m.email} />
+                              <form action={removeMember}>
                               <input type="hidden" name="user_id" value={m.user_id} />
                               <ConfirmButton
                                 label="Remove"
                                 message={`Remove ${m.email}? They will no longer be able to sign in.`}
                                 className="text-xs text-danger hover:underline"
                               />
-                            </form>
+                              </form>
+                            </div>
                           ) : null}
                         </td>
                       </tr>

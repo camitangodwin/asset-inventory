@@ -9,6 +9,8 @@ export type Member = {
   email: string;
   fullName: string;
   role: "admin" | "staff";
+  /** Set when an admin gave a temporary password; cleared once the user picks their own. */
+  mustChangePassword: boolean;
 };
 
 /** Verifies the session cookie with Supabase, then looks the user up in team_members. */
@@ -24,13 +26,20 @@ export const getMember = cache(async (): Promise<Member | null> => {
     .maybeSingle();
   if (!row) return null;
 
-  return { userId: row.user_id, email: row.email, fullName: row.full_name, role: row.role };
+  return {
+    userId: row.user_id,
+    email: row.email,
+    fullName: row.full_name,
+    role: row.role,
+    mustChangePassword: data.user.app_metadata?.must_change_password === true,
+  };
 });
 
-/** For pages: sends visitors who are not team members to /login. */
+/** For pages: sends visitors who are not team members to /login, and temp-password users to /change-password. */
 export async function requireMember(): Promise<Member> {
   const member = await getMember();
   if (!member) redirect("/login");
+  if (member.mustChangePassword) redirect("/change-password");
   return member;
 }
 
@@ -43,7 +52,7 @@ export async function requireAdmin(): Promise<Member> {
 /** For server actions and route handlers: returns null instead of redirecting. */
 export async function memberOrNull(role?: "admin") {
   const member = await getMember();
-  if (!member) return null;
+  if (!member || member.mustChangePassword) return null;
   if (role === "admin" && member.role !== "admin") return null;
   return member;
 }

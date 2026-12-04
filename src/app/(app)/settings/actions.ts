@@ -5,7 +5,7 @@ import { z } from "zod";
 import { memberOrNull } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { env } from "@/lib/env";
-import { departmentSchema, inviteSchema, toFieldErrors, type FormState } from "@/lib/validation";
+import { addMemberSchema, departmentSchema, resetPasswordSchema, toFieldErrors, type FormState } from "@/lib/validation";
 
 const NOT_ALLOWED: FormState = { message: "Only admins can do this." };
 
@@ -37,32 +37,103 @@ export async function deleteDepartment(fd: FormData) {
   revalidatePath("/", "layout");
 }
 
-export async function inviteMember(_prev: FormState, fd: FormData): Promise<FormState> {
+/** Finds a Supabase Auth user by email (paged; fine for team-sized projects). */
+async function findAuthUserByEmail(db: ReturnType<typeof createAdminClient>, email: string) {
+  for (let page = 1; page <= 20; page++) {
+    const { data, error } = await db.auth.admin.listUsers({ page, perPage: 200 });
+    if (error) throw new Error(error.message);
+    const hit = data.users.find((u) => u.email?.toLowerCase() === email);
+    if (hit) return hit;
+    if (data.users.length < 200) return null;
+  }
+  return null;
+}
+
+export async function addMember(_prev: FormState, fd: FormData): Promise<FormState> {
   const admin = await memberOrNull("admin");
   if (!admin) return NOT_ALLOWED;
-  const parsed = inviteSchema.safeParse({
+  const parsed = addMemberSchema.safeParse({
     email: fd.get("email"),
     confirm_email: fd.get("confirm_email"),
     full_name: fd.get("full_name"),
     role: fd.get("role"),
+    mode: fd.get("mode"),
+    password: fd.get("password") ?? "",
+    confirm_password: fd.get("confirm_password") ?? "",
   });
   if (!parsed.success) return { errors: toFieldErrors(parsed.error) };
-  const { email, full_name, role } = parsed.data;
+  const { email, full_name, role, mode, password } = parsed.data;
 
   const db = createAdminClient();
-  const { data: existing } = await db.from("team_members").select("user_id").eq("email", email).maybeSingle();
-  if (existing) return { errors: { email: "Already on the team" } };
+  const { data: onTeam } = await db.from("team_members").select("user_id").eq("email", email).maybeSingle();
+  if (onTeam) return { errors: { email: "Already on the team" } };
 
-  const { data, error } = await db.auth.admin.inviteUserByEmail(email, { redirectTo: `${env.siteUrl}/set-password` });
-  if (error || !data.user) {
-    return { message: `Invite failed: ${error?.message ?? "unknown error"}. Check the email settings in Supabase.` };
+  let userId: string;
+  let note: string;
+  const existing = await findAuthUserByEmail(db, email);
+
+  if (existing) {
+    // Account already exists in Supabase Auth (e.g. made in the dashboard): just add it to the team.
+    userId = existing.id;
+    if (mode === "password") {
+      const { error } = await db.auth.admin.updateUserById(userId, {
+        password,
+        email_confirm: true,
+        app_metadata: { must_change_password: true },
+      });
+      if (error) return { message: `Could not set the password: ${error.message}` };
+      note = `${email} already had an account. Added to the team with the temporary password.`;
+    } else {
+      note = `${email} already had an account and was added to the team. They can sign in with their existing password.`;
+    }
+  } else if (mode === "password") {
+    const { data, error } = await db.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name },
+      app_metadata: { must_change_password: true },
+    });
+    if (error || !data.user) return { message: `Could not create the account: ${error?.message ?? "unknown error"}` };
+    userId = data.user.id;
+    note = `Added ${email}. Give them the temporary password. They must change it on first sign-in.`;
+  } else {
+    const { data, error } = await db.auth.admin.inviteUserByEmail(email, { redirectTo: `${env.siteUrl}/set-password` });
+    if (error || !data.user) {
+      return { message: `Invite failed: ${error?.message ?? "unknown error"}. Use a temporary password instead, or set up SMTP in Supabase.` };
+    }
+    userId = data.user.id;
+    note = `Invite sent to ${email}.`;
   }
 
-  const { error: tmErr } = await db.from("team_members").insert({ user_id: data.user.id, email, full_name, role });
-  if (tmErr) return { message: "Invite sent, but adding to the team failed. Try again." };
+  const { error: tmErr } = await db.from("team_members").insert({ user_id: userId, email, full_name, role });
+  if (tmErr) return { message: "The account exists, but adding it to the team failed. Try again." };
 
   revalidatePath("/settings");
-  return { ok: true, message: `Invite sent to ${email}.` };
+  return { ok: true, message: note };
+}
+
+export async function resetMemberPassword(_prev: FormState, fd: FormData): Promise<FormState> {
+  const admin = await memberOrNull("admin");
+  if (!admin) return NOT_ALLOWED;
+  const parsed = resetPasswordSchema.safeParse({
+    user_id: fd.get("user_id"),
+    password: fd.get("password"),
+    confirm_password: fd.get("confirm_password"),
+  });
+  if (!parsed.success) return { errors: toFieldErrors(parsed.error) };
+  if (parsed.data.user_id === admin.userId) return { message: "Use My account to change your own password." };
+
+  const db = createAdminClient();
+  const { data: member } = await db.from("team_members").select("email").eq("user_id", parsed.data.user_id).maybeSingle();
+  if (!member) return { message: "That person is not on the team." };
+
+  const { error } = await db.auth.admin.updateUserById(parsed.data.user_id, {
+    password: parsed.data.password,
+    app_metadata: { must_change_password: true },
+  });
+  if (error) return { message: `Could not reset: ${error.message}` };
+  return { ok: true, message: `New temporary password set for ${member.email}. They must change it when they sign in.` };
 }
 
 export async function setMemberRole(fd: FormData) {

@@ -49,12 +49,20 @@ Copy `.env.example` to `.env.local` and fill in from **Project Settings → API*
 
 ### 4. Create the first admin
 
-```bash
-npm install
-node --env-file=.env.local scripts/create-admin.mjs you@company.com "Your Name"
+1. Supabase → **Authentication → Users → Add user → Create new user**. Enter email and password, and tick **Auto Confirm User**.
+2. In the **SQL Editor**, make that user an admin:
+
+```sql
+insert into public.team_members (user_id, email, full_name, role)
+select id, lower(email), 'Your Name', 'admin' from auth.users where lower(email) = lower('you@company.com');
 ```
 
-Open the invite email, set a password, and you're in. Invite everyone else from **Settings**.
+After that, add everyone else from **Settings → Add a team member** inside the app. No SQL and no email setup needed:
+
+- **Set temporary password** (default): type or generate a password, then give it to the person. They must choose their own password the first time they sign in.
+- **Send invite email**: needs custom SMTP in Supabase.
+- Someone already created in Supabase Authentication? Add them with the same email and the account is linked.
+- Admins can **Reset password** for any member. Everyone can change their own password and name under **My account** (click your name in the sidebar).
 
 ### 5. Run locally
 

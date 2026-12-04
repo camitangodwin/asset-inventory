@@ -132,12 +132,23 @@ export function Sidebar({ member }: { member: { fullName: string; email: string;
         </nav>
 
         <div className="mt-auto border-t border-white/10 p-3">
-          <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5">
+          <div className="flex items-center gap-1">
+            <Link
+              href="/account"
+              onClick={() => setOpen(false)}
+              aria-current={pathname === "/account" ? "page" : undefined}
+              className={cn(
+                "flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-150 hover:bg-sidebar-hover",
+                pathname === "/account" && "bg-white/10"
+              )}
+              title="My account"
+            >
             <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#1e40af] font-mono text-[11px] font-semibold text-white">{initials || "?"}</span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13px] font-medium text-white">{member.fullName || member.email.split("@")[0]}</p>
-              <p className="truncate text-[11px] text-sidebar-muted">{member.role === "admin" ? "Admin" : "Staff"}</p>
+              <p className="truncate text-[11px] text-sidebar-muted">{member.role === "admin" ? "Admin" : "Staff"} · My account</p>
             </div>
+            </Link>
             <form action={signOut}>
               <button type="submit" className="grid size-9 place-items-center rounded-md text-sidebar-muted hover:bg-sidebar-hover hover:text-white" aria-label="Sign out" title="Sign out">
                 <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
