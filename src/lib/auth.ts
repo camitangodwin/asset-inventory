@@ -13,16 +13,21 @@ export type Member = {
   mustChangePassword: boolean;
 };
 
-/** Verifies the session cookie with Supabase, then looks the user up in team_members. */
+/**
+ * Verifies the session JWT (signature checked locally against Supabase's public signing key,
+ * so no round-trip to the Auth server), then looks the user up in team_members.
+ * The team_members lookup runs on every request, so removing someone takes effect immediately.
+ */
 export const getMember = cache(async (): Promise<Member | null> => {
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) return null;
+  const { data, error } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+  if (error || !claims?.sub) return null;
 
   const { data: row } = await createAdminClient()
     .from("team_members")
     .select("user_id, email, full_name, role")
-    .eq("user_id", data.user.id)
+    .eq("user_id", claims.sub)
     .maybeSingle();
   if (!row) return null;
 
@@ -31,7 +36,7 @@ export const getMember = cache(async (): Promise<Member | null> => {
     email: row.email,
     fullName: row.full_name,
     role: row.role,
-    mustChangePassword: data.user.app_metadata?.must_change_password === true,
+    mustChangePassword: (claims.app_metadata as { must_change_password?: boolean } | undefined)?.must_change_password === true,
   };
 });
 

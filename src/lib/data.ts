@@ -25,6 +25,13 @@ export async function getPeopleOptions(): Promise<PersonOption[]> {
 
 export async function getModels(): Promise<string[]> {
   const supabase = await createClient();
+  // Fast path: one DISTINCT query in the database (added by the hostname_rules migration).
+  const { data, error } = await supabase.rpc("asset_models");
+  if (!error && Array.isArray(data)) {
+    return (data as unknown[])
+      .map((v) => (typeof v === "string" ? v : (v as { asset_models?: string })?.asset_models))
+      .filter((v): v is string => !!v);
+  }
   const rows = await fetchAll<{ model: string }>((from, to) =>
     supabase.from("assets").select("model").order("model").range(from, to)
   );

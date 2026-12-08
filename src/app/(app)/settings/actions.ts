@@ -5,7 +5,15 @@ import { z } from "zod";
 import { memberOrNull } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { env } from "@/lib/env";
-import { addMemberSchema, departmentSchema, resetPasswordSchema, toFieldErrors, type FormState } from "@/lib/validation";
+import {
+  addMemberSchema,
+  departmentSchema,
+  hostnameRuleSchema,
+  resetPasswordSchema,
+  toFieldErrors,
+  type FormState,
+} from "@/lib/validation";
+import { DEVICE_TYPES } from "@/lib/constants";
 
 const NOT_ALLOWED: FormState = { message: "Only admins can do this." };
 
@@ -156,4 +164,37 @@ export async function removeMember(fd: FormData) {
   // Also delete the login so the person can no longer sign in at all.
   await db.auth.admin.deleteUser(userId.data);
   revalidatePath("/settings");
+}
+
+/** Adds or edits the hostname rule for a device type. */
+export async function saveHostnameRule(_prev: FormState, fd: FormData): Promise<FormState> {
+  if (!(await memberOrNull("admin"))) return NOT_ALLOWED;
+  const parsed = hostnameRuleSchema.safeParse({
+    device_type: fd.get("device_type"),
+    prefix: fd.get("prefix"),
+    digits: fd.get("digits"),
+    next_number: fd.get("next_number"),
+  });
+  if (!parsed.success) return { errors: toFieldErrors(parsed.error) };
+  const { next_number, digits } = parsed.data;
+  if (next_number >= 10 ** digits) return { errors: { next_number: `Too big for ${digits} digit${digits === 1 ? "" : "s"}` } };
+
+  const { error } = await createAdminClient()
+    .from("hostname_rules")
+    .upsert({ ...parsed.data, updated_at: new Date().toISOString() }, { onConflict: "device_type" });
+  if (error) {
+    if (error.code === "23505") return { errors: { prefix: "Another device type already uses this prefix" } };
+    if (error.code === "42P01" || error.code === "PGRST205") return { message: "Run the hostname_rules SQL in Supabase first." };
+    return { message: "Could not save the rule." };
+  }
+  revalidatePath("/", "layout");
+  return { ok: true, message: `Saved. Numbers already used in Assets are skipped automatically.` };
+}
+
+export async function deleteHostnameRule(fd: FormData) {
+  if (!(await memberOrNull("admin"))) return;
+  const type = z.enum(DEVICE_TYPES).safeParse(fd.get("device_type"));
+  if (!type.success) return;
+  await createAdminClient().from("hostname_rules").delete().eq("device_type", type.data);
+  revalidatePath("/", "layout");
 }

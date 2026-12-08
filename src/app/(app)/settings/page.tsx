@@ -2,22 +2,26 @@ import type { Metadata } from "next";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, formatDate, inputClass, inputBase, cn } from "@/components/ui";
-import { AddDepartmentForm, AddMemberForm, ConfirmButton, ResetPasswordForm } from "./forms";
-import { deleteDepartment, removeMember, renameDepartment, setMemberRole } from "./actions";
+import { AddDepartmentForm, AddMemberForm, ConfirmButton, HostnameRuleForm, ResetPasswordForm } from "./forms";
+import { deleteDepartment, deleteHostnameRule, removeMember, renameDepartment, setMemberRole } from "./actions";
+import { getHostnamePreview } from "@/lib/hostnames";
+import { DEVICE_TYPES } from "@/lib/constants";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const me = await requireAdmin();
   const supabase = await createClient();
-  const [{ data: members }, { data: departments }] = await Promise.all([
+  const [{ data: members }, { data: departments }, rules] = await Promise.all([
     supabase.from("team_members").select("user_id, email, full_name, role, created_at").order("created_at"),
     supabase.from("departments").select("id, name, people(count)").order("name"),
+    getHostnamePreview(),
   ]);
+  const freeTypes = DEVICE_TYPES.filter((d) => !rules.some((r) => r.device_type === d));
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Team access and departments" />
+      <PageHeader title="Settings" subtitle="Team access, departments and hostname rules" />
 
       <div className="grid gap-6 xl:grid-cols-[1fr_420px]">
         <div className="flex flex-col gap-6">
@@ -85,6 +89,43 @@ export default async function SettingsPage() {
                   })}
                 </tbody>
               </table>
+            </div>
+          </Card>
+
+          <Card id="hostnames" className="scroll-mt-6 p-5">
+            <h2 className="text-[14px] font-semibold">Hostname rules</h2>
+            <p className="mb-4 text-[13px] text-muted">
+              Prefix + number, e.g. <span className="font-mono">SGSNGNBK0001</span>. Numbers already used in Assets are always skipped, so
+              &ldquo;Start from&rdquo; only matters if you want to jump ahead.
+            </p>
+            <div className="mb-2 hidden gap-2 text-[11px] font-semibold tracking-wider text-muted uppercase sm:grid sm:grid-cols-[150px_1fr_80px_110px_auto]">
+              <span>Device type</span>
+              <span>Prefix</span>
+              <span>Digits</span>
+              <span>Start from</span>
+              <span />
+            </div>
+            <div className="flex flex-col gap-3">
+              {rules.map((r) => (
+                <div key={r.device_type} className="flex items-start gap-2">
+                  <div className="flex-1">
+                    <HostnameRuleForm rule={r} deviceTypes={DEVICE_TYPES} />
+                  </div>
+                  <form action={deleteHostnameRule}>
+                    <input type="hidden" name="device_type" value={r.device_type} />
+                    <ConfirmButton
+                      label="Remove"
+                      message={`Stop auto-assigning hostnames for ${r.device_type}? Existing hostnames are kept.`}
+                      className="h-9 rounded-md px-2 text-xs text-muted hover:text-danger"
+                    />
+                  </form>
+                </div>
+              ))}
+              {freeTypes.length ? (
+                <div className="border-t border-border pt-3">
+                  <HostnameRuleForm deviceTypes={freeTypes} />
+                </div>
+              ) : null}
             </div>
           </Card>
         </div>

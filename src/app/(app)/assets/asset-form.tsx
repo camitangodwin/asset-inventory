@@ -14,11 +14,17 @@ type Props = {
   people: PersonOption[];
   models: string[];
   asset?: AssetRow;
+  /** Next hostname per device type (new assets only). */
+  nextHostnames?: Record<string, string>;
 };
 
-export function AssetForm({ action, people, models, asset }: Props) {
+export function AssetForm({ action, people, models, asset, nextHostnames = {} }: Props) {
   const [state, formAction] = useActionState(action, null);
   const [status, setStatus] = useState<Status>(asset?.status ?? "vanilla");
+  const [deviceType, setDeviceType] = useState<string>(asset?.device_type ?? "Laptop");
+  const [autoName, setAutoName] = useState(true);
+  const nextName = asset ? undefined : nextHostnames[deviceType];
+  const useAuto = !!nextName && autoName;
   const held = HELD_STATUSES.includes(status);
   const e = state?.errors ?? {};
 
@@ -31,7 +37,14 @@ export function AssetForm({ action, people, models, asset }: Props) {
       <Card className="grid gap-4 p-5 sm:grid-cols-2">
         <h2 className="font-medium sm:col-span-2">Device</h2>
         <Field label="Device type" name="device_type" error={e.device_type}>
-          <select id="device_type" name="device_type" defaultValue={asset?.device_type ?? "Laptop"} className={inputClass} required>
+          <select
+            id="device_type"
+            name="device_type"
+            value={deviceType}
+            onChange={(ev) => setDeviceType(ev.target.value)}
+            className={inputClass}
+            required
+          >
             {DEVICE_TYPES.map((d) => (
               <option key={d}>{d}</option>
             ))}
@@ -51,8 +64,32 @@ export function AssetForm({ action, people, models, asset }: Props) {
         <Field label="Asset tag" name="asset_tag" error={e.asset_tag} hint="Optional">
           <input id="asset_tag" name="asset_tag" defaultValue={asset?.asset_tag ?? ""} maxLength={40} className={`${inputClass} font-mono`} />
         </Field>
-        <Field label="Computer name" name="computer_name" error={e.computer_name} hint="Hostname, for laptops and desktops">
-          <input id="computer_name" name="computer_name" defaultValue={asset?.computer_name ?? ""} maxLength={63} className={`${inputClass} font-mono`} />
+        <Field
+          label="Computer name"
+          name="computer_name"
+          error={e.computer_name}
+          hint={useAuto ? "The next free number is reserved when you save" : "Hostname, for laptops and desktops"}
+        >
+          {useAuto ? (
+            <>
+              <input type="hidden" name="auto_hostname" value="1" />
+              <input
+                id="computer_name"
+                value={nextName}
+                readOnly
+                aria-readonly="true"
+                className={`${inputClass} bg-surface-2 font-mono text-muted`}
+              />
+            </>
+          ) : (
+            <input id="computer_name" name="computer_name" defaultValue={asset?.computer_name ?? ""} maxLength={63} className={`${inputClass} font-mono`} />
+          )}
+          {nextName ? (
+            <label className="mt-1.5 flex items-center gap-2 text-[13px] text-muted">
+              <input type="checkbox" checked={autoName} onChange={(ev) => setAutoName(ev.target.checked)} className="size-4 accent-primary" />
+              Auto-assign next hostname
+            </label>
+          ) : null}
         </Field>
       </Card>
 

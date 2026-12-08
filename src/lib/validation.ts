@@ -146,3 +146,33 @@ export const changePasswordSchema = z
   })
   .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "Passwords do not match" })
   .refine((v) => v.password !== v.current, { path: ["password"], message: "Pick a password different from the current one" });
+
+export const receiveSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        serial: z.string().trim().min(1, "Serial number is required").max(80),
+        model: z.string().trim().min(1, "Every ticked item needs a model").max(120),
+        device_type: z.enum(DEVICE_TYPES),
+        auto_hostname: z.boolean(),
+      })
+    )
+    .min(1, "Tick at least one item")
+    .max(1000, "Receive at most 1000 items at a time"),
+  status: z.enum(["vanilla", "it_spare"]),
+  purchase_date: optionalDate,
+  warranty_end: optionalDate,
+  notes: optionalText(2000),
+});
+export type ReceiveInput = z.infer<typeof receiveSchema>;
+
+export const hostnameRuleSchema = z.object({
+  device_type: z.enum(DEVICE_TYPES, { message: "Pick a device type" }),
+  prefix: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9-]{1,40}$/, "Letters, numbers and dashes only (max 40)"),
+  digits: z.coerce.number().int().min(1, "1 to 8").max(8, "1 to 8"),
+  next_number: z.coerce.number().int().min(1, "Must be 1 or more").max(99_999_999),
+});

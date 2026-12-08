@@ -25,7 +25,7 @@ export function ImportForm() {
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="file"
-          accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+          accept=".xlsx,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
           onChange={(e) => {
             setFile(e.target.files?.[0] ?? null);
             setResult(null);

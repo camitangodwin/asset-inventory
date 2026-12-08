@@ -6,6 +6,7 @@ import { z } from "zod";
 import { memberOrNull, type Member } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { HELD_STATUSES } from "@/lib/constants";
+import { allocateHostnames } from "@/lib/hostnames";
 import {
   assetSchema,
   assignSchema,
@@ -60,14 +61,33 @@ export async function createAsset(_prev: FormState, fd: FormData): Promise<FormS
   const { data, errors } = normalizeHolder(parsed.data);
   if (errors) return { errors };
 
+  const autoHostname = fd.get("auto_hostname") === "1";
   const db = createAdminClient();
-  const { data: row, error } = await db.from("assets").insert(data!).select("id").single();
+  const { data: row, error } = await db
+    .from("assets")
+    .insert(autoHostname ? { ...data!, computer_name: null } : data!)
+    .select("id")
+    .single();
   if (error) {
     const dup = duplicateMessage(error);
     return dup ? { errors: dup } : { message: "Could not save the asset. Try again." };
   }
 
-  await logEvent(member, { asset_id: row.id, action: "created", to_status: data!.status });
+  // Reserve the hostname only after the insert worked, so failed saves don't burn numbers.
+  let hostnameNote: string | null = null;
+  if (autoHostname) {
+    try {
+      const [name] = await allocateHostnames(data!.device_type, 1);
+      if (name) {
+        await db.from("assets").update({ computer_name: name }).eq("id", row.id);
+        hostnameNote = `Hostname ${name} auto-assigned`;
+      }
+    } catch {
+      hostnameNote = "Saved, but the hostname could not be auto-assigned. Set it by editing the asset.";
+    }
+  }
+
+  await logEvent(member, { asset_id: row.id, action: "created", to_status: data!.status, note: hostnameNote });
   if (data!.assigned_to) {
     await logEvent(member, {
       asset_id: row.id,

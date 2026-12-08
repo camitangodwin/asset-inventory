@@ -14,7 +14,7 @@ export default async function ImportPage() {
         <Card className="p-5">
           <h2 className="text-[14px] font-semibold">Import from Excel</h2>
           <p className="mt-1 mb-4 text-sm text-muted">
-            Upload your current sheet (.xlsx or .csv, up to 5 MB). Rows are matched by <b>Serial #</b>: existing assets are updated, new
+            Upload your current sheet (.xlsx, .xlsm or .csv, up to 5 MB; macros are never run). Rows are matched by <b>Serial #</b>: existing assets are updated, new
             ones are added. Names and departments that don&apos;t exist yet are created. You&apos;ll see a preview before anything is saved.
           </p>
           <ImportForm />

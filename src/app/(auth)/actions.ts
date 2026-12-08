@@ -55,6 +55,8 @@ export async function setPassword(_prev: FormState, fd: FormData): Promise<FormS
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
   if (error) return { message: error.message };
   await createAdminClient().auth.admin.updateUserById(data.user.id, { app_metadata: { must_change_password: false } });
+  // Get a fresh token so the cleared flag is in the session right away.
+  await supabase.auth.refreshSession();
 
   redirect("/");
 }
@@ -79,6 +81,7 @@ export async function changePassword(_prev: FormState, fd: FormData): Promise<Fo
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
   if (error) return { message: error.message };
   await createAdminClient().auth.admin.updateUserById(member.userId, { app_metadata: { must_change_password: false } });
+  await supabase.auth.refreshSession();
 
   if (fd.get("from") === "forced") redirect("/");
   return { ok: true, message: "Password changed." };

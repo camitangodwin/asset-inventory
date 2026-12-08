@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { Alert, Field, buttonClass, inputClass } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
-import { addDepartment, addMember, resetMemberPassword } from "./actions";
+import { addDepartment, addMember, resetMemberPassword, saveHostnameRule } from "./actions";
 
 export function AddDepartmentForm() {
   const [state, action] = useActionState(addDepartment, null);
@@ -263,5 +263,88 @@ export function ConfirmButton({ label, message, className }: { label: string; me
     >
       {label}
     </button>
+  );
+}
+
+type RuleRow = { device_type: string; prefix: string; digits: number; next_number: number; next_hostname: string };
+
+/** One hostname rule (or a blank one to add). Saving keeps numbers already used in Assets. */
+export function HostnameRuleForm({ rule, deviceTypes }: { rule?: RuleRow; deviceTypes: readonly string[] }) {
+  const [state, action] = useActionState(saveHostnameRule, null);
+  const [prefix, setPrefix] = useState(rule?.prefix ?? "");
+  const [digits, setDigits] = useState(rule?.digits ?? 4);
+  const [next, setNext] = useState(rule?.next_number ?? 1);
+  const e = state?.errors ?? {};
+  const sample = prefix ? `${prefix.toUpperCase()}${String(Math.max(1, next || 1)).padStart(digits || 1, "0")}` : "—";
+  return (
+    <form action={action} className="grid gap-2 sm:grid-cols-[150px_1fr_80px_110px_auto] sm:items-start">
+      {rule ? (
+        <div className="flex h-9 items-center text-[13px] font-medium">
+          {rule.device_type}
+          <input type="hidden" name="device_type" value={rule.device_type} />
+        </div>
+      ) : (
+        <select name="device_type" required className={inputClass} aria-label="Device type" defaultValue="">
+          <option value="" disabled>
+            Device type…
+          </option>
+          {deviceTypes.map((d) => (
+            <option key={d}>{d}</option>
+          ))}
+        </select>
+      )}
+      <div>
+        <input
+          name="prefix"
+          value={prefix}
+          onChange={(ev) => setPrefix(ev.target.value.toUpperCase())}
+          required
+          maxLength={40}
+          pattern="[A-Za-z0-9-]+"
+          className={`${inputClass} font-mono`}
+          aria-label="Prefix"
+          placeholder="SGSNGNBK"
+        />
+        {e.prefix ? <p className="mt-1 text-xs text-danger">{e.prefix}</p> : null}
+      </div>
+      <div>
+        <input
+          name="digits"
+          type="number"
+          min={1}
+          max={8}
+          value={digits}
+          onChange={(ev) => setDigits(Number(ev.target.value))}
+          required
+          className={inputClass}
+          aria-label="Digits"
+        />
+        {e.digits ? <p className="mt-1 text-xs text-danger">{e.digits}</p> : null}
+      </div>
+      <div>
+        <input
+          name="next_number"
+          type="number"
+          min={1}
+          value={next}
+          onChange={(ev) => setNext(Number(ev.target.value))}
+          required
+          className={inputClass}
+          aria-label="Start from number"
+        />
+        {e.next_number ? <p className="mt-1 text-xs text-danger">{e.next_number}</p> : null}
+      </div>
+      <div className="flex items-center gap-3">
+        <SubmitButton variant={rule ? "secondary" : "primary"} pendingText="Saving…">
+          {rule ? "Save" : "Add rule"}
+        </SubmitButton>
+        <span className="font-mono text-[12px] text-muted" title="Example">
+          {rule ? `Next: ${rule.next_hostname}` : sample}
+        </span>
+      </div>
+      {state?.message ? (
+        <p className={`text-xs sm:col-span-5 ${state.ok ? "text-emerald-600" : "text-danger"}`}>{state.message}</p>
+      ) : null}
+    </form>
   );
 }

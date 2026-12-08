@@ -96,7 +96,7 @@ function cellText(v: ExcelJS.CellValue): string {
   return String(v);
 }
 
-function toDate(raw: string): string | null | "invalid" {
+export function toDate(raw: string): string | null | "invalid" {
   const s = raw.trim();
   if (!s) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
@@ -154,23 +154,29 @@ function parseCsv(text: string): string[][] {
 
 export const MAX_IMPORT_ROWS = 5000;
 
-export async function parseSpreadsheet(buffer: ArrayBuffer, filename: string): Promise<ParseResult> {
-  let grid: string[][];
+/** Reads a .csv or .xlsx/.xlsm file into rows of cell text. `allSheets` reads every sheet, one after another. */
+export async function readGrid(buffer: ArrayBuffer, filename: string, allSheets = false): Promise<string[][]> {
   if (filename.toLowerCase().endsWith(".csv")) {
-    grid = parseCsv(new TextDecoder().decode(buffer).replace(/^﻿/, ""));
-  } else {
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buffer);
-    const ws = wb.worksheets[0];
-    if (!ws) return { rows: [], errors: [{ line: 0, message: "The file has no sheets." }], missingColumns: [] };
-    grid = [];
+    return parseCsv(new TextDecoder().decode(buffer).replace(/^﻿/, ""));
+  }
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+  const out: string[][] = [];
+  for (const ws of allSheets ? wb.worksheets : wb.worksheets.slice(0, 1)) {
+    const grid: string[][] = [];
     ws.eachRow({ includeEmpty: true }, (row, rowNumber) => {
       const values: string[] = [];
       for (let c = 1; c <= ws.columnCount; c++) values.push(cellText(row.getCell(c).value));
       grid[rowNumber - 1] = values;
     });
-    grid = Array.from(grid, (r) => r ?? []);
+    out.push(...Array.from(grid, (r) => r ?? []), []);
   }
+  return out;
+}
+
+export async function parseSpreadsheet(buffer: ArrayBuffer, filename: string): Promise<ParseResult> {
+  const grid = await readGrid(buffer, filename);
+  if (!grid.some((r) => r.length)) return { rows: [], errors: [{ line: 0, message: "The file is empty." }], missingColumns: [] };
 
   // Header row: the first row that mentions a serial column.
   const headerIdx = grid.findIndex((r) => r.some((c) => ALIASES[c.trim().toLowerCase()] === "serial_number"));

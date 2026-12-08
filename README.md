@@ -10,7 +10,9 @@ It replaces the Excel tracker (same columns, and you can import your current she
 - **Dashboard**: totals per status, count by model stacked by status (like the Excel "Laptop Count" pivot), status donut, assigned-by-department chart, and a model × status table. Filter by device, model, status and department. Every number links to the matching assets.
 - **Assets**: search (tag, serial, computer name, model, person), filters, pagination, add/edit, assign / loan / return, and a full history of every unit.
 - **People**: employees and their departments, what each person holds now, and what they held before.
-- **Import / Export**: upload .xlsx/.csv with the current sheet's headers (preview first, matched by Serial #). Export any filtered list to Excel.
+- **Receive from invoice**: upload a supplier invoice (PDF with text, .xlsx/.xlsm, .csv or .txt). Serial numbers and models are read with plain text rules (no AI), shown in an editable review table, and only saved after someone clicks **Receive**. Scanned PDFs/photos have no text: paste the serials instead.
+- **Hostname sequences**: each device type has a prefix and digit count (Laptop `SGSNGNBK0001`, Desktop `SGSNGWKS0001`, Desktop (Tiny) `SGSNGWKSTINY01`). The next free number is reserved in the database when an asset is saved, skipping any hostname already in Assets. Admins edit the rules in Settings. Needs `supabase/migrations/20261208000000_hostname_rules.sql` to be run once.
+- **Import / Export**: upload .xlsx/.xlsm/.csv with the current sheet's headers (preview first, matched by Serial #). Export any filtered list to Excel.
 - **Team access**: invite-only login. **Admins** manage the team, departments and imports. **Staff** manage assets and people.
 
 Statuses: Assigned, IT Spare, Loaned, Vanilla, In Repair, Retired.

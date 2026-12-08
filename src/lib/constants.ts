@@ -32,6 +32,7 @@ export const STATUS_BADGE: Record<Status, string> = {
 export const DEVICE_TYPES = [
   "Laptop",
   "Desktop",
+  "Desktop (Tiny)",
   "Monitor",
   "Camera",
   "Docking Station",

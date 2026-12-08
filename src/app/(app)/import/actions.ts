@@ -8,6 +8,7 @@ import { parseSpreadsheet, type ParsedRow } from "@/lib/spreadsheet";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const XLSM_MIME = "application/vnd.ms-excel.sheet.macroEnabled.12";
 const CSV_MIMES = ["text/csv", "application/vnd.ms-excel", "text/plain", ""];
 
 export type ImportResult = {
@@ -24,14 +25,16 @@ async function readFile(fd: FormData) {
   if (!(file instanceof File) || file.size === 0) return { error: "Choose a file first." };
   if (file.size > MAX_BYTES) return { error: "File is larger than 5 MB." };
   const name = file.name.toLowerCase();
-  const isXlsx = name.endsWith(".xlsx") && (file.type === XLSX_MIME || file.type === "");
+  const isXlsx =
+    (name.endsWith(".xlsx") && (file.type === XLSX_MIME || file.type === "")) ||
+    (name.endsWith(".xlsm") && (file.type === XLSM_MIME || file.type === ""));
   const isCsv = name.endsWith(".csv") && CSV_MIMES.includes(file.type);
-  if (!isXlsx && !isCsv) return { error: "Only .xlsx or .csv files are allowed." };
+  if (!isXlsx && !isCsv) return { error: "Only .xlsx, .xlsm or .csv files are allowed." };
   const buffer = await file.arrayBuffer();
   // .xlsx files are zip archives: check the "PK" signature so a renamed file is rejected.
   if (isXlsx) {
     const sig = new Uint8Array(buffer.slice(0, 2));
-    if (sig[0] !== 0x50 || sig[1] !== 0x4b) return { error: "That file isn't a valid .xlsx workbook." };
+    if (sig[0] !== 0x50 || sig[1] !== 0x4b) return { error: "That file isn't a valid Excel workbook." };
   }
   return { buffer, name };
 }
