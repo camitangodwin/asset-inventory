@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { audit } from "@/lib/audit";
 import { memberOrNull } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAll } from "@/lib/data";
@@ -158,8 +159,16 @@ export async function importAssets(fd: FormData): Promise<ImportResult> {
     await db.from("asset_events").insert(events.slice(i, i + 1000).map((e) => ({ ...e, actor_id: member.userId, actor_email: member.email })));
   }
 
-  revalidatePath("/", "layout");
   const done = parsed.rows.length - failed.length;
+  await audit(member, {
+    action: "asset.import",
+    entityType: "asset",
+    entityLabel: file.name!.slice(0, 200),
+    summary: `Imported ${file.name}: ${done} of ${parsed.rows.length} rows (${summary.newAssets} new, ${summary.updates} updated, ${summary.newPeople} new people)`,
+    changes: { ...summary, failed: failed.length },
+  });
+
+  revalidatePath("/", "layout");
   return {
     ok: true,
     committed: true,

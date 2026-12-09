@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { env } from "@/lib/env";
 import { changePasswordSchema, passwordSchema, toFieldErrors, type FormState } from "@/lib/validation";
 import { getMember } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 
 const loginSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")),
@@ -19,7 +20,15 @@ export async function signIn(_prev: FormState, fd: FormData): Promise<FormState>
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithPassword(parsed.data);
-  if (error || !data.user) return { message: "Wrong email or password." };
+  if (error || !data.user) {
+    await audit(null, {
+      action: "auth.sign_in_failed",
+      entityType: "auth",
+      entityLabel: parsed.data.email,
+      summary: `Failed sign-in for ${parsed.data.email}`,
+    });
+    return { message: "Wrong email or password." };
+  }
 
   const { data: member } = await createAdminClient()
     .from("team_members")
@@ -28,8 +37,13 @@ export async function signIn(_prev: FormState, fd: FormData): Promise<FormState>
     .maybeSingle();
   if (!member) {
     await supabase.auth.signOut();
+    await audit(
+      { userId: data.user.id, email: parsed.data.email },
+      { action: "auth.sign_in_blocked", entityType: "auth", entityLabel: parsed.data.email, summary: "Sign-in blocked: account is not on the team" }
+    );
     return { message: "This account is not on the team. Ask an admin to invite you." };
   }
+  await audit({ userId: data.user.id, email: parsed.data.email }, { action: "auth.sign_in", entityType: "auth", entityLabel: parsed.data.email, summary: "Signed in" });
 
   redirect("/");
 }
@@ -55,6 +69,10 @@ export async function setPassword(_prev: FormState, fd: FormData): Promise<FormS
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
   if (error) return { message: error.message };
   await createAdminClient().auth.admin.updateUserById(data.user.id, { app_metadata: { must_change_password: false } });
+  await audit(
+    { userId: data.user.id, email: data.user.email ?? "" },
+    { action: "auth.set_password", entityType: "auth", entityLabel: data.user.email ?? null, summary: "Set password from invite or reset link" }
+  );
   // Get a fresh token so the cleared flag is in the session right away.
   await supabase.auth.refreshSession();
 
@@ -76,18 +94,24 @@ export async function changePassword(_prev: FormState, fd: FormData): Promise<Fo
   const supabase = await createClient();
   // Re-check the current password so a left-open session can't be used to take over the account.
   const { error: authErr } = await supabase.auth.signInWithPassword({ email: member.email, password: parsed.data.current });
-  if (authErr) return { errors: { current: "Current password is wrong" } };
+  if (authErr) {
+    await audit(member, { action: "auth.password_change_failed", entityType: "auth", entityLabel: member.email, summary: "Password change failed: wrong current password" });
+    return { errors: { current: "Current password is wrong" } };
+  }
 
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
   if (error) return { message: error.message };
   await createAdminClient().auth.admin.updateUserById(member.userId, { app_metadata: { must_change_password: false } });
   await supabase.auth.refreshSession();
+  await audit(member, { action: "auth.password_change", entityType: "auth", entityLabel: member.email, summary: "Changed own password" });
 
   if (fd.get("from") === "forced") redirect("/");
   return { ok: true, message: "Password changed." };
 }
 
 export async function signOut() {
+  const member = await getMember();
+  if (member) await audit(member, { action: "auth.sign_out", entityType: "auth", entityLabel: member.email, summary: "Signed out" });
   const supabase = await createClient();
   await supabase.auth.signOut();
   redirect("/login");

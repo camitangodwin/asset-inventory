@@ -5,6 +5,7 @@ import { fetchAll, findPeopleIds } from "@/lib/data";
 import { applyAssetFilters, assetSelectFor, parseAssetFilters, type AssetRow } from "@/lib/asset-filters";
 import { STATUS_LABEL } from "@/lib/constants";
 import { buildWorkbook, safeCell, type ExportRow } from "@/lib/spreadsheet";
+import { audit } from "@/lib/audit";
 
 const asDate = (v: string | null) => (v ? new Date(`${v}T00:00:00Z`) : null);
 
@@ -36,6 +37,13 @@ export async function GET(request: NextRequest) {
       warranty_end: asDate(a.warranty_end),
       notes: safeCell(a.notes),
     }));
+    const used = Object.entries(sp).filter(([k, v]) => k !== "page" && v);
+    await audit(member, {
+      action: "asset.export",
+      entityType: "asset",
+      summary: `Exported ${rows.length} asset${rows.length === 1 ? "" : "s"} to Excel${used.length ? " (filtered)" : ""}`,
+      changes: used.length ? { filters: Object.fromEntries(used.map(([k, v]) => [k, String(v).slice(0, 100)])) } : null,
+    });
   }
 
   const buffer = await buildWorkbook(rows);

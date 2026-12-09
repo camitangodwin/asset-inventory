@@ -70,6 +70,17 @@ const NAV: NavItem[] = [
     ),
   },
   {
+    href: "/audit",
+    label: "Audit log",
+    adminOnly: true,
+    icon: (
+      <Icon>
+        <path d="M12 8v4l2.5 2.5" />
+        <path d="M3.05 11a9 9 0 1 1 .5 4M3 4v5h5" />
+      </Icon>
+    ),
+  },
+  {
     href: "/settings",
     label: "Settings",
     adminOnly: true,

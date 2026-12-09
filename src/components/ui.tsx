@@ -121,8 +121,13 @@ export function formatDate(value: string | null | undefined) {
   return d.toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric" });
 }
 
-export function formatDateTime(value: string) {
+/** The team works in UTC+8; the server runs in UTC, so times are pinned to this zone. */
+export const APP_TIME_ZONE = "Asia/Singapore";
+
+export function formatDateTime(value: string, withSeconds = false) {
   return new Date(value).toLocaleString("en-PH", {
+    timeZone: APP_TIME_ZONE,
+    ...(withSeconds ? { second: "2-digit" as const } : {}),
     year: "numeric",
     month: "short",
     day: "numeric",

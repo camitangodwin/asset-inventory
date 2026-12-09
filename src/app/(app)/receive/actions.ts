@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { memberOrNull } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { allocateHostnames } from "@/lib/hostnames";
+import { audit } from "@/lib/audit";
 import { readInvoice, type InvoiceItem } from "@/lib/invoice";
 import { receiveSchema } from "@/lib/validation";
 
@@ -179,6 +180,20 @@ export async function receiveAssetsAction(input: unknown): Promise<ReceiveResult
       actor_email: member.email,
     }))
   );
+
+  await audit(member, {
+    action: "asset.receive",
+    entityType: "asset",
+    entityLabel: notes?.slice(0, 200) ?? null,
+    summary: `Received ${rows.length} asset${rows.length === 1 ? "" : "s"} from invoice${skipped.length ? ` (${skipped.length} already in inventory, skipped)` : ""}`,
+    changes: {
+      status,
+      purchase_date,
+      warranty_end,
+      assets: rows.map((r) => ({ id: r.id, serial: r.serial_number, model: r.model, hostname: hostnames.get(r.id) ?? null })),
+      ...(skipped.length ? { skipped } : {}),
+    },
+  });
 
   revalidatePath("/", "layout");
   return {

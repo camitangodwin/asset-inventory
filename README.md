@@ -13,6 +13,7 @@ It replaces the Excel tracker (same columns, and you can import your current she
 - **Receive from invoice**: upload a supplier invoice (PDF with text, .xlsx/.xlsm, .csv or .txt). Serial numbers and models are read with plain text rules (no AI), shown in an editable review table, and only saved after someone clicks **Receive**. Scanned PDFs/photos have no text: paste the serials instead.
 - **Hostname sequences**: each device type has a prefix and digit count (Laptop `SGSNGNBK0001`, Desktop `SGSNGWKS0001`, Desktop (Tiny) `SGSNGWKSTINY01`). The next free number is reserved in the database when an asset is saved, skipping any hostname already in Assets. Admins edit the rules in Settings. Needs `supabase/migrations/20261208000000_hostname_rules.sql` to be run once.
 - **Import / Export**: upload .xlsx/.xlsm/.csv with the current sheet's headers (preview first, matched by Serial #). Export any filtered list to Excel.
+- **Audit log** (admins): every change, sign-in (including failed ones) and export, with who, when, from which IP, and a before → after view of each edited field. Search by serial, hostname, name or email; filter by category, person and date. Entries cannot be edited or deleted, not even by the app. Deleted assets keep a full copy here. Needs `supabase/migrations/20261209000000_audit_logs.sql` to be run once.
 - **Team access**: invite-only login. **Admins** manage the team, departments and imports. **Staff** manage assets and people.
 
 Statuses: Assigned, IT Spare, Loaned, Vanilla, In Repair, Retired.
@@ -84,6 +85,7 @@ Open http://localhost:3000.
 
 - Every page, server action and the export route checks the signed-in user **on the server** (session cookie → Supabase user → `team_members` row → role).
 - Row Level Security is on for every table. Signed-in team members can **read**. Nobody can write from the browser. All changes go through server actions that use the service role key after the checks above.
+- The audit log is append-only: a database trigger blocks every update and delete, and only admins can read it.
 - Public signup is off. People get access only by invite, and removing someone deletes their login.
 - Uploads: .xlsx/.csv only, up to 5 MB, file signature checked. Exported cells are protected against formula injection.
 
