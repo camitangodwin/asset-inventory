@@ -1,5 +1,6 @@
 import "server-only";
-import { DEVICE_TYPES, STATUSES, type Status } from "@/lib/constants";
+import { DEVICE_TYPES, STATUSES, requestTime, type Status } from "@/lib/constants";
+import { AGE_BUCKETS, WARRANTY_STATES, ageRange, warrantyRange, type AgeKey, type WarrantyKey } from "@/lib/asset-age";
 
 export type AssetFilters = {
   q: string;
@@ -7,6 +8,8 @@ export type AssetFilters = {
   device: string;
   model: string;
   department: string;
+  age: AgeKey | "";
+  warranty: WarrantyKey | "";
 };
 
 type SP = Record<string, string | string[] | undefined>;
@@ -19,13 +22,21 @@ export function parseAssetFilters(sp: SP): AssetFilters {
   const status = first(sp.status);
   const device = first(sp.device);
   const department = first(sp.department);
+  const age = first(sp.age);
+  const warranty = first(sp.warranty);
   return {
     q: first(sp.q).trim().slice(0, 100),
     status: (STATUSES as readonly string[]).includes(status) ? (status as Status) : "",
     device: (DEVICE_TYPES as readonly string[]).includes(device) ? device : "",
     model: first(sp.model).trim().slice(0, 120),
     department: department === "none" || UUID.test(department) ? department : "",
+    age: AGE_BUCKETS.some((b) => b.key === age) ? (age as AgeKey) : "",
+    warranty: WARRANTY_STATES.some((w) => w.key === warranty) ? (warranty as WarrantyKey) : "",
   };
+}
+
+export function hasAssetFilters(f: AssetFilters) {
+  return Boolean(f.q || f.status || f.device || f.model || f.department || f.age || f.warranty);
 }
 
 /** Removes characters that have meaning inside a PostgREST or()/ilike filter. */
@@ -81,6 +92,22 @@ export async function applyAssetFilters(query: any, f: AssetFilters, findPeopleI
   if (f.model) qb = qb.eq("model", f.model);
   if (f.department === "none") qb = qb.is("assigned_to", null);
   else if (f.department) qb = qb.eq("person.department_id", f.department);
+
+  const now = requestTime();
+  if (f.age) {
+    const r = ageRange(f.age, now);
+    if (r.missing) qb = qb.is("purchase_date", null);
+    if (r.after) qb = qb.gt("purchase_date", r.after);
+    if (r.onOrBefore) qb = qb.lte("purchase_date", r.onOrBefore);
+  }
+  if (f.warranty) {
+    const r = warrantyRange(f.warranty, now);
+    if (r.missing) qb = qb.is("warranty_end", null);
+    if (r.before) qb = qb.lt("warranty_end", r.before);
+    if (r.from) qb = qb.gte("warranty_end", r.from);
+    if (r.to) qb = qb.lte("warranty_end", r.to);
+    if (r.after) qb = qb.gt("warranty_end", r.after);
+  }
 
   const term = safeSearchTerm(f.q);
   if (term) {

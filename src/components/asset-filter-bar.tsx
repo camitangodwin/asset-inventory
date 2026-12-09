@@ -2,11 +2,12 @@
 
 import { useRef } from "react";
 import { DEVICE_TYPES, STATUSES, STATUS_LABEL } from "@/lib/constants";
+import { AGE_BUCKETS, WARRANTY_STATES } from "@/lib/asset-age";
 import { inputClass, inputBase, cn } from "@/components/ui";
 
 type Props = {
   action: string;
-  values: { q?: string; status: string; device: string; model: string; department: string };
+  values: { q?: string; status: string; device: string; model: string; department: string; age: string; warranty: string };
   models: string[];
   departments: { id: string; name: string }[];
   showSearch?: boolean;
@@ -17,7 +18,9 @@ export function AssetFilterBar({ action, values, models, departments, showSearch
   const ref = useRef<HTMLFormElement>(null);
   const submit = () => ref.current?.requestSubmit();
   const select = cn(inputBase, "min-w-0 py-1.5");
-  const active = Boolean(values.q || values.status || values.device || values.model || values.department);
+  const active = Boolean(
+    values.q || values.status || values.device || values.model || values.department || values.age || values.warranty
+  );
 
   return (
     <form ref={ref} action={action} method="get" className="flex flex-wrap items-center gap-2">
@@ -63,6 +66,22 @@ export function AssetFilterBar({ action, values, models, departments, showSearch
           </option>
         ))}
         <option value="none">No holder</option>
+      </select>
+      <select name="age" defaultValue={values.age} onChange={submit} className={select} aria-label="Age">
+        <option value="">Any age</option>
+        {AGE_BUCKETS.map((b) => (
+          <option key={b.key} value={b.key}>
+            {b.label}
+          </option>
+        ))}
+      </select>
+      <select name="warranty" defaultValue={values.warranty} onChange={submit} className={select} aria-label="Warranty">
+        <option value="">Any warranty</option>
+        {WARRANTY_STATES.map((w) => (
+          <option key={w.key} value={w.key}>
+            {w.label}
+          </option>
+        ))}
       </select>
       {showSearch ? (
         <button type="submit" className="rounded-md border border-border bg-surface px-3 py-1.5 text-sm hover:bg-surface-2">

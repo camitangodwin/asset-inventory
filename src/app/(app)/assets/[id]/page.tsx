@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getPeopleOptions } from "@/lib/data";
 import { ASSET_SELECT, type AssetRow } from "@/lib/asset-filters";
 import { STATUS_LABEL, requestTime, type Status } from "@/lib/constants";
+import { formatAge } from "@/lib/asset-age";
 import { Card, LinkButton, PageHeader, StatusBadge, formatDate, formatDateTime } from "@/components/ui";
 import { AssignPanel } from "./assign-panel";
 import { deleteAsset } from "../actions";
@@ -67,6 +68,7 @@ export default async function AssetPage({ params }: PageProps<"/assets/[id]">) {
     ["Model", asset.model],
     ["Device", asset.device_type],
     ["Purchase date", formatDate(asset.purchase_date)],
+    ["Age", formatAge(asset.purchase_date, requestTime()) ?? "—"],
     [
       "Warranty ends",
       <span key="w">

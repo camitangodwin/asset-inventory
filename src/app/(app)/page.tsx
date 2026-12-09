@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { fetchAll, findPeopleIds, getDepartments, getModels } from "@/lib/data";
 import { applyAssetFilters, assetSelectFor, filtersToQuery, parseAssetFilters } from "@/lib/asset-filters";
 import { STATUSES, STATUS_COLOR, STATUS_LABEL, requestTime, type Status } from "@/lib/constants";
+import { AGE_BUCKETS, WARRANTY_STATES, ageBucket, warrantyState, type AgeKey, type WarrantyKey } from "@/lib/asset-age";
 import { AssetFilterBar } from "@/components/asset-filter-bar";
 import { Card, CardTitle, PageHeader } from "@/components/ui";
 import { ModelStatusChart, StatusDonut, DepartmentBars } from "./dashboard-charts";
@@ -15,11 +16,12 @@ type Row = {
   status: Status;
   model: string;
   warranty_end: string | null;
+  purchase_date: string | null;
   person: { department: { name: string } | null } | null;
 };
 
 const DASH_SELECT =
-  "status, model, warranty_end, person:people!assets_assigned_to_fkey(department_id, department:departments(name))";
+  "status, model, warranty_end, purchase_date, person:people!assets_assigned_to_fkey(department_id, department:departments(name))";
 
 export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   await requireMember();
@@ -42,8 +44,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   const byModel = new Map<string, Record<Status, number>>();
   const byDept = new Map<string, number>();
   const now = requestTime();
-  const soon = now + 90 * 86_400_000;
-  let warrantySoon = 0;
+  const byAge = Object.fromEntries(AGE_BUCKETS.map((b) => [b.key, 0])) as Record<AgeKey, number>;
+  const byWarranty = Object.fromEntries(WARRANTY_STATES.map((w) => [w.key, 0])) as Record<WarrantyKey, number>;
 
   for (const r of rows) {
     byStatus[r.status]++;
@@ -54,10 +56,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
       const d = r.person?.department?.name ?? "No department";
       byDept.set(d, (byDept.get(d) ?? 0) + 1);
     }
-    if (r.warranty_end && r.status !== "retired") {
-      const t = new Date(`${r.warranty_end}T00:00:00`).getTime();
-      if (t >= now && t <= soon) warrantySoon++;
-    }
+    byAge[ageBucket(r.purchase_date, now)]++;
+    byWarranty[warrantyState(r.warranty_end, now)]++;
   }
 
   const modelData = [...byModel.entries()]
@@ -80,6 +80,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
       {sub ? <p className="mt-2 text-[12px] text-muted">{sub}</p> : null}
     </Link>
   );
+  const warrantySoon = byWarranty.expiring;
+  const dashLink = (extra: Record<string, string>) => `/${filtersToQuery(filters, extra)}`;
   const assetsLink = (extra: Record<string, string>) => `/assets${filtersToQuery({ ...filters, status: "" }, extra)}`;
   const title = filters.device ? `${filters.device} overview` : "All assets overview";
 
@@ -96,12 +98,15 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
         {tile("IT Spare", byStatus.it_spare, assetsLink({ status: "it_spare" }), STATUS_COLOR.it_spare, `${pct(byStatus.it_spare)} of total`)}
         {tile("Loaned", byStatus.loaned, assetsLink({ status: "loaned" }), STATUS_COLOR.loaned, `${pct(byStatus.loaned)} of total`)}
         {tile("Vanilla", byStatus.vanilla, assetsLink({ status: "vanilla" }), STATUS_COLOR.vanilla, "Ready to deploy")}
-        <div className={`relative overflow-hidden rounded-lg border px-4 pt-4 pb-3.5 ${warrantySoon ? "border-accent/50 bg-accent-soft" : "border-border bg-surface"}`}>
+        <Link
+          href={assetsLink({ warranty: "expiring", sort: "warranty" })}
+          className={`group relative overflow-hidden rounded-lg border px-4 pt-4 pb-3.5 transition-colors duration-150 hover:border-primary/60 ${warrantySoon ? "border-accent/50 bg-accent-soft" : "border-border bg-surface"}`}
+        >
           <span aria-hidden className="absolute inset-x-0 top-0 h-[3px] bg-accent" />
           <p className="text-[11px] font-semibold tracking-wider text-muted uppercase">Warranty ≤ 90 days</p>
           <p className={`mt-1.5 font-mono text-[28px] leading-none font-semibold tabular-nums ${warrantySoon ? "text-accent" : "text-text"}`}>{warrantySoon}</p>
           <p className="mt-2 text-[12px] text-muted">{warrantySoon ? "Plan renewals" : "Nothing expiring"}</p>
-        </div>
+        </Link>
       </div>
 
       {rows.length === 0 ? (
@@ -121,6 +126,39 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
             <Card className="p-4">
               <CardTitle title="Assigned by department" hint="Assigned and loaned units" />
               <DepartmentBars data={deptData} />
+            </Card>
+          </div>
+
+          <div className="mb-5 grid gap-5 lg:grid-cols-2">
+            <Card className="p-4">
+              <CardTitle title="Age" hint="From purchase date · click a bar to filter the dashboard" />
+              <BarList
+                total={rows.length}
+                items={AGE_BUCKETS.map((b) => ({
+                  key: b.key,
+                  label: b.label,
+                  value: byAge[b.key],
+                  color: b.key === "unknown" ? "var(--border-strong)" : b.key === "4plus" ? "var(--danger)" : b.key === "3to4" ? "var(--accent)" : "var(--primary)",
+                  href: dashLink({ age: filters.age === b.key ? "" : b.key }),
+                  active: filters.age === b.key,
+                  listHref: assetsLink({ age: b.key, sort: "oldest" }),
+                }))}
+              />
+            </Card>
+            <Card className="p-4">
+              <CardTitle title="Warranty" hint="Click a bar to filter the dashboard" />
+              <BarList
+                total={rows.length}
+                items={WARRANTY_STATES.map((w) => ({
+                  key: w.key,
+                  label: w.label,
+                  value: byWarranty[w.key],
+                  color: w.color,
+                  href: dashLink({ warranty: filters.warranty === w.key ? "" : w.key }),
+                  active: filters.warranty === w.key,
+                  listHref: assetsLink({ warranty: w.key, sort: "warranty" }),
+                }))}
+              />
             </Card>
           </div>
 
@@ -175,5 +213,37 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
         </>
       )}
     </>
+  );
+}
+
+type BarItem = { key: string; label: string; value: number; color: string; href: string; listHref: string; active: boolean };
+
+/** Horizontal bars as links: bar filters the dashboard, the count opens the asset list. */
+function BarList({ items, total }: { items: BarItem[]; total: number }) {
+  const max = Math.max(1, ...items.map((i) => i.value));
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {items.map((i) => (
+        <li key={i.key} className="grid grid-cols-[130px_1fr_64px] items-center gap-3 text-[13px]">
+          <Link
+            href={i.href}
+            className={`truncate rounded px-1 py-0.5 hover:text-primary ${i.active ? "bg-primary-soft font-semibold text-primary" : "text-text"}`}
+            title={i.active ? "Remove this filter" : `Show only: ${i.label}`}
+          >
+            {i.label}
+          </Link>
+          <Link href={i.href} className="block h-5 rounded-sm bg-surface-2" aria-hidden tabIndex={-1}>
+            <span
+              className="block h-full rounded-sm transition-[width] duration-300"
+              style={{ width: `${(i.value / max) * 100}%`, background: i.color, opacity: i.value ? 1 : 0 }}
+            />
+          </Link>
+          <Link href={i.listHref} className="text-right font-mono tabular-nums hover:text-primary hover:underline" title="Open these assets">
+            {i.value}
+            <span className="ml-1 text-[11px] text-muted">{total ? `${Math.round((i.value / total) * 100)}%` : ""}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
